@@ -49,6 +49,21 @@ as $$
   );
 $$;
 
+create or replace function public.is_public_workspace(target_workspace uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.workspaces w
+    where w.id = target_workspace
+      and w.name = 'Veille Zénitude Narbonne-Centre'
+  );
+$$;
+
 create table if not exists public.workspace_settings (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null unique references public.workspaces(id) on delete cascade,
@@ -296,3 +311,50 @@ revoke all on function public.validate_workspace_links() from public;
 revoke all on function public.validate_workspace_source() from public;
 grant execute on function public.is_workspace_member(uuid) to authenticated;
 grant execute on function public.is_workspace_admin(uuid) to authenticated;
+
+drop policy if exists "Public reads the public workspace" on public.workspaces;
+create policy "Public reads the public workspace" on public.workspaces
+for select to anon using (name = 'Veille Zénitude Narbonne-Centre');
+
+drop policy if exists "Public reads public settings" on public.workspace_settings;
+create policy "Public reads public settings" on public.workspace_settings
+for select to anon using (public.is_public_workspace(workspace_id));
+
+drop policy if exists "Public reads public sources" on public.watch_sources;
+create policy "Public reads public sources" on public.watch_sources
+for select to anon using (public.is_public_workspace(workspace_id));
+
+drop policy if exists "Public reads public entries" on public.watch_entries;
+create policy "Public reads public entries" on public.watch_entries
+for select to anon using (public.is_public_workspace(workspace_id));
+
+drop policy if exists "Public reads public competitors" on public.competitors;
+create policy "Public reads public competitors" on public.competitors
+for select to anon using (public.is_public_workspace(workspace_id));
+
+drop policy if exists "Public reads public improvement axes" on public.improvement_axes;
+create policy "Public reads public improvement axes" on public.improvement_axes
+for select to anon using (public.is_public_workspace(workspace_id));
+
+drop policy if exists "Public reads public decisions" on public.decisions;
+create policy "Public reads public decisions" on public.decisions
+for select to anon using (public.is_public_workspace(workspace_id));
+
+revoke all on function public.is_public_workspace(uuid) from public;
+grant execute on function public.is_public_workspace(uuid) to anon, authenticated;
+
+revoke all on public.workspaces, public.workspace_members, public.workspace_settings, public.watch_sources,
+  public.watch_entries, public.competitors, public.improvement_axes, public.decisions, public.source_failures
+  from anon, public;
+grant usage on schema public to anon;
+grant select (id, name) on public.workspaces to anon;
+grant select (id, workspace_id, domains, axis_domains, updated_at) on public.workspace_settings to anon;
+grant select (id, workspace_id, name, url, watch_type, country, externality, active, last_status, last_checked_at, created_at)
+  on public.watch_sources to anon;
+grant select (id, workspace_id, title, excerpt, author, source_name, source_date, origin_url, watch_type, country,
+  externality, score_author, score_date, score_sources, score_claims, score_intent, status, created_at)
+  on public.watch_entries to anon;
+grant select (id, workspace_id, name, url, notes, created_at) on public.competitors to anon;
+grant select (id, workspace_id, answer, domain, priority, notes, entry_ids, created_at) on public.improvement_axes to anon;
+grant select (id, workspace_id, axis_id, entry_ids, decision, responsible, due_date, status, follow_up, created_at)
+  on public.decisions to anon;

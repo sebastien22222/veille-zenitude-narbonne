@@ -1,5 +1,4 @@
 const CONFIG_KEY = "veille-zenitude-supabase-v1";
-const APP_NAME = "Veille Zénitude";
 const WATCHES = [
   ["commerciale", "Veille commerciale"],
   ["technologique", "Veille technologique"],
@@ -16,9 +15,8 @@ const CRITERIA = [
   ["score_intent", "Intention", "0 manipuler · 1 vendre ou convaincre · 2 informer"],
 ];
 const app = document.querySelector("#app");
-const dialogs = document.querySelector("#dialogs");
 const state = {
-  client: null, user: null, role: null, workspaceId: null, workspaceName: "Veille Zénitude Narbonne",
+  client: null, workspaceId: null, workspaceName: "Veille Zénitude Narbonne",
   view: "dashboard", entries: [], sources: [], competitors: [], axes: [], decisions: [],
   settings: null, filters: {}, notice: "", noticeKind: "info", busy: false,
 };
@@ -102,31 +100,20 @@ function brandHtml() {
   return `<div class="brand"><div class="brand-mark">Z</div><div><strong>Zénitude Narbonne</strong><small>Veille interne</small></div></div>`;
 }
 function configScreen() {
+  const config = getConfig() || {};
   app.innerHTML = `<main class="login-wrap"><section class="login-card">
-    ${brandHtml()}<div class="eyebrow">Première configuration</div><h1>Connecter l’espace de veille</h1>
-    <p class="subtitle">Le propriétaire doit d’abord créer et activer le service sécurisé. Les deux valeurs saisies ici restent dans ce navigateur.</p>
+    ${brandHtml()}<div class="eyebrow">Réglage facultatif du stockage</div><h1>Configurer les données publiques</h1>
+    <p class="subtitle">Aucun compte n’est demandé. Cet espace est en lecture seule et tout ce qui est enregistré sera visible publiquement. Sans configuration Supabase, le tableau de bord reste vide.</p>
     ${noticeHtml()}
     <form id="config-form" autocomplete="off">
-      <div class="field"><label for="supabase-url">Adresse du projet Supabase</label><input id="supabase-url" name="supabase-url" type="url" placeholder="https://votre-projet.supabase.co" required></div>
-      <div class="field"><label for="supabase-key">Clé publique (anon / publishable)</label><input id="supabase-key" name="supabase-key" type="password" autocomplete="off" required></div>
-      <p class="helper">Ne collez jamais ici la clé « service_role ». La clé publique est protégée par les règles d’accès de la base de données.</p>
+      <div class="field"><label for="supabase-url">Adresse du projet Supabase</label><input id="supabase-url" name="supabase-url" type="url" value="${esc(config.url || "")}" placeholder="https://votre-projet.supabase.co" required></div>
+      <div class="field"><label for="supabase-key">Clé publique (anon / publishable)</label><input id="supabase-key" name="supabase-key" type="password" value="${esc(config.key || "")}" autocomplete="off" required></div>
+      <p class="helper">Ne collez jamais ici la clé « service_role ». La clé publique ne protège pas les données : l’accès public est volontaire.</p>
       <button class="button" type="submit">Enregistrer et continuer</button>
     </form>
-    <p class="helper">Le service Supabase et son schéma doivent d’abord être activés selon le guide fourni dans le dépôt.</p>
-  </section></main>`;
-}
-function loginScreen() {
-  app.innerHTML = `<main class="login-wrap"><section class="login-card">
-    ${brandHtml()}<div class="eyebrow">Espace réservé à l’équipe</div><h1>Connexion</h1>
-    <p class="subtitle">Connectez-vous avec un compte ajouté par l’administrateur du service.</p>
-    ${noticeHtml()}
-    <form id="login-form">
-      <div class="field"><label for="email">Adresse e-mail</label><input id="email" name="email" type="email" autocomplete="username" required></div>
-      <div class="field"><label for="password">Mot de passe</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-      <button class="button" type="submit">Se connecter</button>
-    </form>
-    <p class="helper">Pas encore de compte ? Demandez à l’administrateur de vous en créer un dans Supabase. L’inscription publique est désactivée.</p>
-    <button class="button ghost small" data-action="reset-config">Changer la configuration du service</button>
+    <button class="button ghost small" data-action="close-config">Retour au site</button>
+    ${config.url ? `<button class="button ghost small" data-action="reset-config">Effacer la configuration locale</button>` : ""}
+    <p class="helper">Le propriétaire doit d’abord créer le projet Supabase et appliquer le schéma indiqué dans le guide du dépôt.</p>
   </section></main>`;
 }
 function navButton(key, label, icon) {
@@ -134,8 +121,6 @@ function navButton(key, label, icon) {
 }
 function layout(body) {
   const title = pageTitle();
-  const email = state.user?.email || "";
-  const initial = email.slice(0, 1).toLocaleUpperCase("fr") || "É";
   app.innerHTML = `<div class="shell">
     <aside class="sidebar">
       ${brandHtml()}
@@ -160,7 +145,7 @@ function layout(body) {
     </aside>
     <main class="main">
       <header class="topbar"><div class="crumb">${esc(state.workspaceName)} <span aria-hidden="true">/</span> ${esc(title)}</div>
-        <div class="top-actions"><span class="connection-pill">Connecté</span><div class="user-chip"><span class="avatar">${esc(initial)}</span><span class="user-name">${esc(email)}</span></div><button class="button ghost small" data-action="logout" title="Se déconnecter">Déconnexion</button></div>
+        <div class="top-actions"><span class="connection-pill">Lecture publique</span><button class="button ghost small" data-action="configure-service">Configurer les données</button></div>
       </header>
       <section class="content">${noticeHtml()}${body}</section>
     </main>
@@ -172,17 +157,13 @@ function heading(kicker, title, subtitle, actions = "") {
 function empty(title, text) {
   return `<div class="empty"><strong>${esc(title)}</strong><p>${esc(text)}</p></div>`;
 }
-function entryCard(entry, showActions = true) {
+function entryCard(entry) {
   const link = safeUrl(entry.origin_url);
   const score = displayScore(entry);
   const scoreClass = score === "À noter" ? "gold" : "green";
   const groupCount = concordanceCount(entry);
   const externality = entry.externality || "aucune";
   const status = entry.status || "nouveau";
-  const editAction = `<button class="button secondary small" data-action="edit-entry" data-id="${esc(entry.id)}">Évaluer / modifier</button>`;
-  const archiveAction = status === "archivé"
-    ? `<button class="button secondary small" data-action="restore-entry" data-id="${esc(entry.id)}">Restaurer</button>`
-    : `<button class="button secondary small" data-action="archive-entry" data-id="${esc(entry.id)}">Archiver</button>`;
   return `<article class="item-card">
     <div class="item-top"><div><h3 class="item-title">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(nc(entry.title))}</a>` : esc(nc(entry.title))}</h3>
       <div class="item-meta"><span>${esc(nc(entry.source_name))}</span><span>${esc(nc(entry.author))}</span><span>${esc(nc(entry.source_date))}</span></div>
@@ -194,10 +175,10 @@ function entryCard(entry, showActions = true) {
       <span class="tag">${esc(titleCase(status))}</span>
       ${groupCount > 1 ? `<span class="tag green">${groupCount} sources concordantes (titre identique)</span>` : ""}
       ${link ? `<a class="tag" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Ouvrir la source ↗</a>` : `<span class="tag">Lien : Non communiqué</span>`}
-    </div>${showActions ? `<div class="item-actions">${editAction}${archiveAction}</div>` : ""}</div>
+    </div></div>
   </article>`;
 }
-function allCards(entries, showActions = true) {
+function allCards(entries) {
   if (!entries.length) return empty("Aucune information enregistrée", "Les éléments n’apparaîtront ici qu’après une saisie ou une collecte réellement configurée.");
   const groups = new Map();
   for (const entry of entries) {
@@ -206,8 +187,8 @@ function allCards(entries, showActions = true) {
     groups.set(groupKey, [...(groups.get(groupKey) || []), entry]);
   }
   return `<div class="list">${[...groups.values()].map((group) => group.length > 1
-    ? `<section class="item-card"><div class="panel-head"><h2>${esc(nc(group[0].title))}</h2><span class="tag green">${new Set(group.map((item) => item.source_name)).size} sources concordantes · titre identique</span></div><div class="list">${group.map((entry) => entryCard(entry, showActions)).join("")}</div></section>`
-    : entryCard(group[0], showActions)).join("")}</div>`;
+    ? `<section class="item-card"><div class="panel-head"><h2>${esc(nc(group[0].title))}</h2><span class="tag green">${new Set(group.map((item) => item.source_name)).size} sources concordantes · titre identique</span></div><div class="list">${group.map(entryCard).join("")}</div></section>`
+    : entryCard(group[0])).join("")}</div>`;
 }
 function stat(label, value, note) {
   return `<div class="stat-card"><div class="stat-label">${esc(label)}</div><div class="stat-value">${esc(value)}</div><div class="stat-note">${esc(note)}</div></div>`;
@@ -224,7 +205,7 @@ function dashboard() {
   const priorities = state.axes.filter((axis) => axis.priority === "forte" && axis.answer !== "Non").length;
   const inProgress = state.decisions.filter((decision) => decision.status !== "terminée").length;
   const newEntries = active.filter((entry) => entry.status === "nouveau").slice(0, 5);
-  const actions = `<button class="button" data-action="collect">↻ Lancer une collecte</button><button class="button secondary" data-action="open-terrain">＋ Saisie terrain</button>`;
+  const actions = `<button class="button secondary" data-view="commerciale">Consulter les veilles →</button>`;
   return `${heading("Pilotage", "Tableau de bord", "Informations brutes, qualification manuelle et suivi des décisions.", actions)}
     <div class="grid stats">
       ${stat("Nouveautés", active.filter((entry) => entry.status === "nouveau").length, "Informations marquées nouvelles")}
@@ -288,47 +269,23 @@ function filteredEntries({ archived = false, type = null } = {}) {
 function watchPage(type) {
   const label = WATCHES.find(([key]) => key === type)?.[1] || "Veille";
   const items = filteredEntries({ type });
-  const actions = `<button class="button secondary" data-action="export-xlsx">⇩ Exporter Excel</button><button class="button secondary" data-action="print">⇩ Exporter PDF</button><button class="button" data-action="add-entry" data-type="${esc(type)}">＋ Ajouter</button>`;
+  const actions = `<button class="button secondary" data-action="export-xlsx">⇩ Exporter Excel</button><button class="button secondary" data-action="print">⇩ Exporter PDF</button>`;
   return `${heading("Qualification", label, "Les champs affichés reprennent les informations enregistrées sans résumé ni interprétation automatique.", actions)}
     ${filtersForm()}<div class="status-line"><span class="tag">${items.length} résultat${items.length === 1 ? "" : "s"}</span><span class="helper">L’extrait dépend du contenu fourni par la source. Vérifiez les droits de réutilisation.</span></div>
     <div style="height:12px"></div>${allCards(items)}`;
 }
 function terrainPage() {
-  return `${heading("Pilier 1 · Diversifier", "Saisie terrain", "Transmettez une information observée par l’équipe. Les champs non renseignés seront enregistrés comme « Non communiqué ».")}
-    <section class="panel" style="max-width:820px"><h2>Nouvelle information</h2>
-      <form id="terrain-form">
-        ${entryFields(null, "terrain")}
-        <button class="button" type="submit">Enregistrer l’information</button>
-      </form>
-    </section>`;
-}
-function entryFields(entry = null, mode = "entry", type = "") {
-  const value = (key, fallback = "") => esc(entry?.[key] ?? fallback);
-  const isTerrain = mode === "terrain";
-  return `<div class="form-grid">
-    <div class="field wide"><label for="entry-title">Titre</label><input id="entry-title" name="title" value="${value("title")}" placeholder="Saisir le titre tel qu’il apparaît" required></div>
-    <div class="field wide"><label for="entry-excerpt">Extrait court</label><textarea id="entry-excerpt" name="excerpt" placeholder="Copier un court extrait autorisé">${value("excerpt")}</textarea><span class="helper">Respectez les droits d’auteur et les conditions de la source. Ne copiez pas un article complet.</span></div>
-    <div class="field"><label for="entry-author">Auteur</label><input id="entry-author" name="author" value="${value("author")}" placeholder="Auteur affiché par la source"></div>
-    <div class="field"><label for="entry-source">Source</label><input id="entry-source" name="source_name" value="${value("source_name", isTerrain ? "Saisie terrain" : "")}" placeholder="Nom de la source"></div>
-    <div class="field"><label for="entry-date">Date de la source</label><input id="entry-date" name="source_date" value="${value("source_date")}" placeholder="Date telle qu’indiquée"></div>
-    <div class="field"><label for="entry-url">Lien d’origine</label><input id="entry-url" name="origin_url" type="url" value="${value("origin_url")}" placeholder="https://…"></div>
-    <div class="field"><label for="entry-type">Type de veille</label><select id="entry-type" name="watch_type">${WATCHES.map(([key, label]) => `<option value="${key}" ${(entry?.watch_type || type || "commerciale") === key ? "selected" : ""}>${esc(label.replace("Veille ", ""))}</option>`).join("")}</select></div>
-    <div class="field"><label for="entry-country">Pays</label><input id="entry-country" name="country" value="${value("country")}" placeholder="Pays ou région"></div>
-    <div class="field"><label for="entry-externality">Externalité</label><select id="entry-externality" name="externality">${EXTERNALITIES.map((item) => `<option value="${item}" ${(entry?.externality || "Non communiqué") === item ? "selected" : ""}>${esc(titleCase(item))}</option>`).join("")}</select></div>
-    ${!isTerrain ? `<div class="field"><label for="entry-status">Statut</label><select id="entry-status" name="status">${["nouveau", "à suivre", "archivé"].map((item) => `<option ${entry?.status === item ? "selected" : ""}>${esc(item)}</option>`).join("")}</select></div>` : ""}
-  </div>
-  ${isTerrain ? "" : `<div class="eyebrow" style="margin-top:8px">Étape 1 · Fiabilité sur 10</div>
-    <p class="helper">Chaque critère se note de 0 à 2, par demi-point. Le total est calculé uniquement quand les cinq critères sont renseignés.</p>
-    <div class="score-grid">${CRITERIA.map(([key, label, rubric]) => `<div class="field"><label for="${key}">${esc(label)}</label><select id="${key}" name="${key}"><option value="">À noter</option>${[0, .5, 1, 1.5, 2].map((n) => `<option value="${n}" ${entry?.[key] === n || entry?.[key] === String(n) ? "selected" : ""}>${String(n).replace(".", ",")}</option>`).join("")}</select><span class="helper">${esc(rubric)}</span></div>`).join("")}</div>`}`;
+  return `${heading("Pilier 1 · Diversifier", "Saisie terrain", "La saisie est désactivée sur ce site public en lecture seule.")}
+    <section class="panel">${empty("Saisie indisponible sur le site public", "Les visiteurs ne peuvent pas ajouter ni modifier d’informations. Les enregistrements se font par l’administrateur du service de données.")}</section>`;
 }
 function axisCard(axis) {
   return `<div class="item-card"><div class="item-top"><div><h3 class="item-title">${esc(axis.domain)}</h3><div class="item-meta"><span>Axe : ${esc(axis.answer)}</span><span>Priorité : ${esc(axis.priority)}</span><span>${(axis.entry_ids || []).length} information(s) liée(s)</span></div></div><span class="tag ${axis.priority === "forte" ? "gold" : ""}">${esc(axis.priority)}</span></div>
     ${axis.notes ? `<p class="item-excerpt">${esc(axis.notes)}</p>` : ""}
-    <div class="item-foot"><span class="helper">Créé le ${esc(displayDate(axis.created_at))}</span><div class="item-actions"><button class="button secondary small" data-action="edit-axis" data-id="${esc(axis.id)}">Modifier</button><button class="button small" data-action="add-decision" data-axis="${esc(axis.id)}">Créer une décision</button><button class="button danger small" data-action="delete-axis" data-id="${esc(axis.id)}">Supprimer</button></div></div></div>`;
+    <div class="item-foot"><span class="helper">Créé le ${esc(displayDate(axis.created_at))}</span></div></div>`;
 }
 function axesPage() {
   const axes = state.axes;
-  return `${heading("Étape 2 · Qualifier", "Axes à perfectionner", "L’équipe indique elle-même si un axe existe et définit son domaine et sa priorité.", `<button class="button" data-action="add-axis">＋ Ajouter un axe</button>`)}
+  return `${heading("Étape 2 · Qualifier", "Axes à perfectionner", "Consultation en lecture seule; aucune qualification n’est générée automatiquement.")}
     ${axes.length ? `<div class="list">${axes.map(axisCard).join("")}</div>` : empty("Aucun axe enregistré", "Aucun axe n’est prérempli : l’équipe les crée à partir des informations qu’elle a qualifiées.")}`;
 }
 function decisionCard(decision) {
@@ -337,56 +294,43 @@ function decisionCard(decision) {
   return `<article class="item-card"><div class="item-top"><div><div class="eyebrow">Décision · ${esc(nc(decision.status))}</div><h3 class="item-title">${esc(nc(decision.decision))}</h3><div class="item-meta"><span>Axe : ${esc(axis?.domain || "Non communiqué")}</span><span>Responsable : ${esc(nc(decision.responsible))}</span><span>Échéance : ${esc(nc(decision.due_date))}</span></div></div><span class="tag ${decision.status === "terminée" ? "green" : "gold"}">${esc(nc(decision.status))}</span></div>
     ${linked.length ? `<div class="tags" style="margin-top:13px">${linked.map((item) => `<span class="tag">${esc(nc(item.title))} · ${esc(displayScore(item))}</span>`).join("")}</div>` : `<p class="item-excerpt">Informations liées : Non communiqué</p>`}
     ${decision.follow_up ? `<p class="item-excerpt">${esc(decision.follow_up)}</p>` : ""}
-    <div class="item-foot"><span class="helper">Créé le ${esc(displayDate(decision.created_at))}</span><div class="item-actions"><button class="button secondary small" data-action="edit-decision" data-id="${esc(decision.id)}">Modifier</button><button class="button danger small" data-action="delete-decision" data-id="${esc(decision.id)}">Supprimer</button></div></div></article>`;
+    <div class="item-foot"><span class="helper">Créé le ${esc(displayDate(decision.created_at))}</span></div></article>`;
 }
 function decisionsPage() {
-  return `${heading("Étape 3 · Décider", "Décisions", "La décision, son responsable, son échéance et son suivi sont saisis par l’équipe.", `<button class="button" data-action="add-decision">＋ Nouvelle décision</button>`)}
+  return `${heading("Étape 3 · Décider", "Décisions", "Consultation en lecture seule. Les décisions affichées restent celles saisies par le propriétaire.")}
     ${state.decisions.length ? `<div class="list">${state.decisions.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map(decisionCard).join("")}</div>` : empty("Aucune décision enregistrée", "Les décisions sont définies et suivies par l’équipe. Aucune recommandation n’est générée.")}`;
 }
 function sourceCard(source) {
   const link = safeUrl(source.url);
-  return `<div class="source-row"><div><strong>${esc(nc(source.name))}</strong><small>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(link)}</a>` : esc(nc(source.url))}</small><small>${esc(titleCase(source.watch_type))} · ${esc(nc(source.country))} · Vérifiée : ${esc(source.last_checked_at ? displayDate(source.last_checked_at) : "Non communiqué")}</small></div><div class="right"><span class="tag ${source.last_status === "échec" ? "red" : source.last_status === "ok" ? "green" : "gold"}">${esc(nc(source.last_status))}</span><div style="margin-top:7px"><button class="button danger small" data-action="delete-source" data-id="${esc(source.id)}">Retirer</button></div></div></div>`;
+  return `<div class="source-row"><div><strong>${esc(nc(source.name))}</strong><small>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(link)}</a>` : esc(nc(source.url))}</small><small>${esc(titleCase(source.watch_type))} · ${esc(nc(source.country))} · Vérifiée : ${esc(source.last_checked_at ? displayDate(source.last_checked_at) : "Non communiqué")}</small></div><div class="right"><span class="tag ${source.last_status === "échec" ? "red" : source.last_status === "ok" ? "green" : "gold"}">${esc(nc(source.last_status))}</span></div></div>`;
 }
 function sourcesPage() {
   const failures = state.sources.filter((source) => source.last_status === "échec");
   const settings = state.settings || {};
   const domains = settings.domains || [];
   const axes = settings.axis_domains || DEFAULT_DOMAINS;
-  return `${heading("Configuration", "Sources et paramètres", "Ajoutez uniquement des flux RSS autorisés. Les sources absentes ne sont pas inventées.", `<button class="button secondary" data-action="collect">↻ Lancer une collecte</button>`)}
+  return `${heading("Configuration", "Sources et paramètres", "Site public en lecture seule. Les sources configurées sont visibles ci-dessous.")}
     ${failures.length ? `<div class="notice error" style="margin-bottom:14px"><strong>${failures.length} source(s) en échec.</strong> Consultez le détail ci-dessous et dans l’historique des échecs.</div>` : ""}
     <div class="grid setting-grid">
       <section class="panel"><div class="panel-head"><h2>Flux RSS configurés</h2></div>
         <p class="helper">Le collecteur lit les flux RSS/XML fournis par leur éditeur. Aucun réseau social n’est aspiré et aucun blocage n’est contourné.</p>
-        <form id="source-form">
-          <div class="field"><label for="source-name">Nom de la source</label><input id="source-name" name="name" required></div>
-          <div class="field"><label for="source-url">Adresse du flux RSS</label><input id="source-url" name="url" type="url" placeholder="https://…" required></div>
-          <div class="form-grid">
-            <div class="field"><label for="source-type">Type de veille</label><select id="source-type" name="watch_type">${WATCHES.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join("")}</select></div>
-            <div class="field"><label for="source-country">Pays</label><input id="source-country" name="country" placeholder="Non communiqué si absent"></div>
-            <div class="field"><label for="source-externality">Externalité</label><select id="source-externality" name="externality">${EXTERNALITIES.map((value) => `<option value="${value}" ${value === "Non communiqué" ? "selected" : ""}>${esc(titleCase(value))}</option>`).join("")}</select></div>
-          </div>
-          <button class="button" type="submit">Ajouter le flux</button>
-        </form>
-        <div style="height:14px"></div>${state.sources.length ? state.sources.map(sourceCard).join("") : empty("Aucun flux RSS", "Ajoutez une source autorisée ou officielle, par exemple un flux que vous avez vérifié.")}</section>
+        <div style="height:14px"></div>${state.sources.length ? state.sources.map(sourceCard).join("") : empty("Aucun flux RSS", "Aucun flux n’est configuré dans la base publique.")}</section>
       <div class="grid">
         <section class="panel"><div class="panel-head"><h2>Paramètres</h2></div>
-          <form id="settings-form">
-            <div class="field"><label for="settings-email">E-mail du récapitulatif</label><input id="settings-email" name="summary_email" type="email" value="${esc(settings.summary_email === "Non communiqué" ? "" : settings.summary_email || "")}" placeholder="Non communiqué"></div>
-            <div class="field"><label for="settings-domains">Domaines de recherche ou mots-clés</label><textarea id="settings-domains" name="domains" placeholder="Un élément par ligne">${esc(domains.join("\n"))}</textarea><span class="helper">Ces valeurs servent à organiser la veille. Elles ne déclenchent pas de recherche Web automatique.</span></div>
-            <div class="field"><label for="settings-axes">Domaines des axes à perfectionner</label><textarea id="settings-axes" name="axis_domains">${esc(axes.join("\n"))}</textarea></div>
-            <button class="button" type="submit">Enregistrer les paramètres</button>
-          </form>
-          <div style="height:18px"></div><div class="notice info">Collecte programmée : GitHub Actions (tous les deux jours, sous réserve de disponibilité du service). Le site peut rester fermé. Le récapitulatif e-mail nécessite une clé Resend dans les secrets GitHub.</div>
+          <div class="field"><label>Domaines configurés</label><p class="subtitle">${domains.length ? esc(domains.join(", ")) : "Non communiqué"}</p></div>
+          <div class="field"><label>Domaines des axes à perfectionner</label><p class="subtitle">${axes.length ? esc(axes.join(", ")) : "Non communiqué"}</p></div>
+          <p class="helper">L’adresse e-mail de récapitulatif n’est pas publiée sur le site.</p>
+          <div style="height:18px"></div><div class="notice info">La collecte nécessite un workflow GitHub Actions actif et ses secrets. Le site statique ne lance pas de collecte en arrière-plan. Le récapitulatif e-mail dépend également de la configuration Resend.</div>
         </section>
         <section class="panel"><div class="panel-head"><h2>Derniers échecs</h2></div>
-          ${failures.length ? failures.map((source) => `<div class="source-row"><div><strong>${esc(nc(source.name))}</strong><small>${esc(nc(source.last_error))}</small><small>${esc(source.last_checked_at ? displayDate(source.last_checked_at) : "Non communiqué")}</small></div><span class="tag red">Échec</span></div>`).join("") : empty("Aucun échec consigné", "L’état n’est connu qu’après une véritable exécution du collecteur.")}
+          ${failures.length ? failures.map((source) => `<div class="source-row"><div><strong>${esc(nc(source.name))}</strong><small>Échec lors du dernier contrôle · ${esc(source.last_checked_at ? displayDate(source.last_checked_at) : "Non communiqué")}</small></div><span class="tag red">Échec</span></div>`).join("") : empty("Aucun échec signalé", "L’état sera connu après une exécution réelle du collecteur.")}
         </section>
       </div>
     </div>`;
 }
 function competitorsPage() {
-  return `${heading("Veille concurrentielle", "Concurrents", "La liste est vide jusqu’à ce que l’équipe renseigne des concurrents à suivre.", `<button class="button" data-action="add-competitor">＋ Ajouter</button>`)}
-    <section class="panel">${state.competitors.length ? state.competitors.map((item) => `<div class="simple-row"><div><strong>${esc(item.name)}</strong><small>${esc(nc(item.url))}${item.notes ? ` · ${esc(item.notes)}` : ""}</small></div><button class="button danger small" data-action="delete-competitor" data-id="${esc(item.id)}">Retirer</button></div>`).join("") : empty("Aucun concurrent renseigné", "Aucun nom n’a été prérempli.")}</section>`;
+  return `${heading("Veille concurrentielle", "Concurrents", "Consultation en lecture seule; aucun concurrent n’est prérempli.")}
+    <section class="panel">${state.competitors.length ? state.competitors.map((item) => `<div class="simple-row"><div><strong>${esc(item.name)}</strong><small>${esc(nc(item.url))}${item.notes ? ` · ${esc(item.notes)}` : ""}</small></div></div>`).join("") : empty("Aucun concurrent renseigné", "Aucun nom n’a été prérempli.")}</section>`;
 }
 function archivesPage() {
   const items = filteredEntries({ archived: true });
@@ -394,11 +338,6 @@ function archivesPage() {
     ${filtersForm()}${allCards(items)}`;
 }
 function render() {
-  if (!state.user) {
-    if (!getConfig()) configScreen();
-    else loginScreen();
-    return;
-  }
   switch (state.view) {
     case "dashboard": layout(dashboard()); break;
     case "terrain": layout(terrainPage()); break;
@@ -412,161 +351,74 @@ function render() {
 }
 async function connect() {
   const config = getConfig();
-  if (!config?.url || !config?.key) return;
+  if (!config?.url || !config?.key) {
+    state.client = null;
+    state.workspaceId = null;
+    state.notice = "Accès public en lecture seule. Les données restent vides tant que le propriétaire n’a pas configuré le stockage.";
+    state.noticeKind = "info";
+    render();
+    return;
+  }
   try {
     const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
-    state.client = createClient(config.url, config.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-    const { data: { session }, error } = await state.client.auth.getSession();
+    state.client = createClient(config.url, config.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+    const { data, error } = await state.client.from("workspaces").select("id,name")
+      .eq("name", "Veille Zénitude Narbonne-Centre").maybeSingle();
     if (error) throw error;
-    if (session?.user) await establishUser(session.user);
-    else render();
+    if (!data) throw new Error("L’espace public est introuvable. Vérifiez que le schéma Supabase a été appliqué.");
+    state.workspaceId = data.id;
+    state.workspaceName = data.name;
+    state.notice = "";
+    await refreshData();
   } catch (error) {
     state.client = null;
-    state.notice = `Connexion au service impossible : ${error.message || "vérifiez l’adresse, la clé publique et votre connexion Internet."}`;
+    state.workspaceId = null;
+    state.notice = `Chargement des données impossible : ${error.message || "vérifiez la configuration publique et votre connexion Internet."}`;
     state.noticeKind = "error";
     render();
   }
-}
-async function establishUser(user) {
-  state.user = user;
-  const { data, error } = await state.client.from("workspace_members")
-    .select("workspace_id,role,workspaces(name)")
-    .eq("user_id", user.id).maybeSingle();
-  if (error) {
-    state.user = null;
-    state.notice = `Accès au compte impossible : ${error.message}`;
-    state.noticeKind = "error";
-    render();
-    return;
-  }
-  if (!data) {
-    await state.client.auth.signOut();
-    state.user = null;
-    state.notice = "Ce compte n’a pas encore accès à l’espace. Demandez à l’administrateur de vous ajouter.";
-    state.noticeKind = "error";
-    render();
-    return;
-  }
-  state.workspaceId = data.workspace_id;
-  state.role = data.role;
-  state.workspaceName = data.workspaces?.name || "Veille Zénitude Narbonne";
-  state.notice = "";
-  await refreshData();
 }
 async function refreshData() {
-  async function fetchAll(table) {
+  if (!state.client || !state.workspaceId) return;
+  const columns = {
+    watch_entries: "id,workspace_id,title,excerpt,author,source_name,source_date,origin_url,watch_type,country,externality,score_author,score_date,score_sources,score_claims,score_intent,status,created_at",
+    watch_sources: "id,workspace_id,name,url,watch_type,country,externality,active,last_status,last_checked_at,created_at",
+    competitors: "id,workspace_id,name,url,notes,created_at",
+    improvement_axes: "id,workspace_id,answer,domain,priority,notes,entry_ids,created_at",
+    decisions: "id,workspace_id,axis_id,entry_ids,decision,responsible,due_date,status,follow_up,created_at",
+    workspace_settings: "id,workspace_id,domains,axis_domains,updated_at",
+  };
+  async function fetchAll(table, select) {
     const all = [];
     for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await state.client.from(table).select("*").eq("workspace_id", state.workspaceId).range(offset, offset + 999);
+      const { data, error } = await state.client.from(table).select(select)
+        .eq("workspace_id", state.workspaceId).range(offset, offset + 999);
       if (error) return { error };
       all.push(...(data || []));
       if (!data || data.length < 1000) return { data: all };
     }
   }
-  const tables = ["watch_entries", "watch_sources", "competitors", "improvement_axes", "decisions", "workspace_settings"];
-  const results = await Promise.all(tables.map((table) => fetchAll(table)));
+  const tables = Object.entries(columns);
+  const results = await Promise.all(tables.map(([table, select]) => fetchAll(table, select)));
   const failed = results.find((result) => result.error);
   if (failed) {
+    state.entries = [];
+    state.sources = [];
+    state.competitors = [];
+    state.axes = [];
+    state.decisions = [];
+    state.settings = null;
     state.notice = `Chargement des informations impossible : ${failed.error.message}`;
     state.noticeKind = "error";
     render();
     return;
   }
   [state.entries, state.sources, state.competitors, state.axes, state.decisions] = results.slice(0, 5).map((result) => result.data || []);
-  state.settings = results[5].data?.[0] || { summary_email: null, domains: [], axis_domains: DEFAULT_DOMAINS };
+  state.settings = results[5].data?.[0] || { domains: [], axis_domains: DEFAULT_DOMAINS };
   state.noticeKind = "info";
   render();
 }
-async function dbResult(query) {
-  const { error } = await query;
-  if (error) throw error;
-  await refreshData();
-}
-function modal(title, content, subtitle = "") {
-  dialogs.innerHTML = `<div class="modal-backdrop" data-action="backdrop-close"><section class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <div class="modal-head"><div><h2>${esc(title)}</h2><p class="subtitle">${esc(subtitle)}</p></div><button class="button ghost small" data-action="close-modal" aria-label="Fermer">✕</button></div>
-    ${content}
-  </section></div>`;
-  dialogs.querySelector("input,select,textarea")?.focus();
-}
-function closeModal() { dialogs.replaceChildren(); }
 function formValues(form) { return Object.fromEntries(new FormData(form).entries()); }
-function ncValue(value) { return value != null && String(value).trim() ? String(value) : "Non communiqué"; }
-function toEntryPayload(values, isTerrain = false) {
-  const payload = {
-    title: ncValue(values.title), excerpt: ncValue(values.excerpt), author: ncValue(values.author),
-    source_name: ncValue(values.source_name), source_date: ncValue(values.source_date),
-    origin_url: ncValue(values.origin_url), watch_type: values.watch_type || "commerciale",
-    country: ncValue(values.country), externality: values.externality || "aucune",
-  };
-  if (!isTerrain) {
-    for (const [key] of CRITERIA) payload[key] = values[key] === "" || values[key] === undefined ? null : Number(values[key]);
-    payload.status = values.status || "nouveau";
-  } else {
-    payload.status = "nouveau";
-    for (const [key] of CRITERIA) payload[key] = null;
-  }
-  return payload;
-}
-async function createEntry(values, isTerrain, id = null) {
-  const payload = toEntryPayload(values, isTerrain);
-  if (id) {
-    await dbResult(state.client.from("watch_entries").update(payload).eq("id", id).eq("workspace_id", state.workspaceId));
-  } else {
-    payload.workspace_id = state.workspaceId;
-    payload.created_by = state.user.id;
-    await dbResult(state.client.from("watch_entries").insert(payload));
-  }
-}
-function openEntry(entry = null, type = "commerciale") {
-  const payload = `<form id="entry-form">${entryFields(entry, "entry", type)}
-    <div class="modal-actions"><button class="button secondary" type="button" data-action="close-modal">Annuler</button><button class="button" type="submit">Enregistrer</button></div></form>`;
-  modal(entry ? "Modifier et noter l’information" : "Ajouter une information", payload, "Aucune note n’est attribuée automatiquement.");
-  dialogs.querySelector("#entry-form").dataset.id = entry?.id || "";
-}
-function openAxis(axis = null) {
-  const domains = [...new Set([...(state.settings?.axis_domains || DEFAULT_DOMAINS), ...(axis ? [axis.domain] : [])])];
-  const values = state.entries.filter((entry) => entry.status !== "archivé");
-  const content = `<form id="axis-form" data-id="${esc(axis?.id || "")}">
-    <div class="field"><label for="axis-answer">Axe à perfectionner</label><select id="axis-answer" name="answer">${["Oui", "Non", "À vérifier"].map((value) => `<option ${axis?.answer === value ? "selected" : ""}>${value}</option>`).join("")}</select></div>
-    <div class="form-grid"><div class="field"><label for="axis-domain">Domaine</label><select id="axis-domain" name="domain">${domains.map((value) => `<option ${axis?.domain === value ? "selected" : ""}>${esc(value)}</option>`).join("")}</select></div>
-      <div class="field"><label for="axis-priority">Priorité</label><select id="axis-priority" name="priority">${["faible", "moyenne", "forte"].map((value) => `<option ${axis?.priority === value ? "selected" : ""}>${value}</option>`).join("")}</select></div></div>
-    <div class="field"><label for="axis-notes">Informations liées / notes saisies par l’équipe</label><textarea id="axis-notes" name="notes">${esc(axis?.notes || "")}</textarea></div>
-    <div class="field"><label for="axis-entries">Informations liées (facultatif)</label><select id="axis-entries" name="entry_ids" multiple size="5">${values.map((entry) => `<option value="${esc(entry.id)}" ${(axis?.entry_ids || []).includes(entry.id) ? "selected" : ""}>${esc(nc(entry.title))}</option>`).join("")}</select><span class="helper">Maintenez Ctrl (Windows) ou Cmd (Mac) pour sélectionner plusieurs éléments.</span></div>
-    <div class="modal-actions"><button class="button secondary" type="button" data-action="close-modal">Annuler</button><button class="button" type="submit">Enregistrer l’axe</button></div></form>`;
-  modal(axis ? "Modifier l’axe" : "Nouvel axe", content);
-}
-function openDecision(decision = null, axisId = "") {
-  const axes = state.axes;
-  const entries = state.entries.filter((entry) => entry.status !== "archivé");
-  const content = `<form id="decision-form" data-id="${esc(decision?.id || "")}">
-    <div class="field"><label for="decision-axis">Axe associé</label><select id="decision-axis" name="axis_id"><option value="">Non communiqué</option>${axes.map((axis) => `<option value="${esc(axis.id)}" ${(decision?.axis_id || axisId) === axis.id ? "selected" : ""}>${esc(axis.domain)} · ${esc(axis.priority)}</option>`).join("")}</select></div>
-    <div class="field"><label for="decision-text">Décision prise par l’équipe</label><textarea id="decision-text" name="decision" required>${esc(decision?.decision === "Non communiqué" ? "" : decision?.decision || "")}</textarea></div>
-    <div class="form-grid"><div class="field"><label for="decision-responsible">Responsable</label><input id="decision-responsible" name="responsible" value="${esc(decision?.responsible === "Non communiqué" ? "" : decision?.responsible || "")}"></div>
-      <div class="field"><label for="decision-due">Échéance</label><input id="decision-due" name="due_date" type="date" value="${esc(decision?.due_date === "Non communiqué" ? "" : decision?.due_date || "")}"></div>
-      <div class="field"><label for="decision-status">Suivi</label><select id="decision-status" name="status">${["à faire", "en cours", "terminée"].map((value) => `<option ${decision?.status === value ? "selected" : ""}>${value}</option>`).join("")}</select></div></div>
-    <div class="field"><label for="decision-followup">Notes de suivi saisies par l’équipe</label><textarea id="decision-followup" name="follow_up">${esc(decision?.follow_up === "Non communiqué" ? "" : decision?.follow_up || "")}</textarea></div>
-    <div class="field"><label for="decision-entries">Informations liées (facultatif)</label><select id="decision-entries" name="entry_ids" multiple size="5">${entries.map((entry) => `<option value="${esc(entry.id)}" ${(decision?.entry_ids || []).includes(entry.id) ? "selected" : ""}>${esc(nc(entry.title))} · ${esc(displayScore(entry))}</option>`).join("")}</select><span class="helper">Sélection facultative ; aucune information n’est inventée ou résumée.</span></div>
-    <div class="modal-actions"><button class="button secondary" type="button" data-action="close-modal">Annuler</button><button class="button" type="submit">Enregistrer la décision</button></div></form>`;
-  modal(decision ? "Modifier la décision" : "Nouvelle décision", content);
-}
-function openCompetitor() {
-  modal("Ajouter un concurrent", `<form id="competitor-form"><div class="field"><label for="competitor-name">Nom</label><input id="competitor-name" name="name" required></div><div class="field"><label for="competitor-url">Site Web (facultatif)</label><input id="competitor-url" name="url" type="url"></div><div class="field"><label for="competitor-notes">Notes (facultatif)</label><textarea id="competitor-notes" name="notes"></textarea></div><div class="modal-actions"><button class="button secondary" type="button" data-action="close-modal">Annuler</button><button class="button" type="submit">Ajouter</button></div></form>`);
-}
-async function launchCollection(button) {
-  if (button) button.disabled = true;
-  try {
-    const { data: { session } } = await state.client.auth.getSession();
-    if (!session) throw new Error("Votre session a expiré. Reconnectez-vous.");
-    const { error } = await state.client.functions.invoke("run-collection", { body: {}, headers: { Authorization: `Bearer ${session.access_token}` } });
-    if (error) throw error;
-    setNotice("La collecte a été demandée. Son résultat apparaîtra après l’exécution du workflow GitHub Actions.", "info");
-  } catch (error) {
-    setNotice(`Collecte non lancée : ${error.message || "vérifiez que la fonction run-collection et le workflow GitHub sont configurés."}`, "error");
-  } finally {
-    if (button?.isConnected) button.disabled = false;
-  }
-}
 async function exportXlsx() {
   const archived = state.view === "archives";
   const type = WATCHES.some(([key]) => key === state.view) ? state.view : null;
@@ -597,39 +449,23 @@ async function onClick(event) {
   if (!button) return;
   const action = button.dataset.action;
   try {
-    if (action === "close-modal" || (action === "backdrop-close" && event.target === button)) closeModal();
+    if (action === "configure-service") configScreen();
+    if (action === "close-config") render();
     if (action === "reset-config") {
       localStorage.removeItem(CONFIG_KEY);
-      state.client = null; state.user = null; state.notice = "";
+      state.client = null;
+      state.workspaceId = null;
+      state.entries = [];
+      state.sources = [];
+      state.competitors = [];
+      state.axes = [];
+      state.decisions = [];
+      state.settings = null;
+      state.notice = "La configuration locale a été effacée. Le site reste accessible en lecture seule.";
+      state.noticeKind = "info";
       render();
     }
-    if (action === "logout") { await state.client.auth.signOut(); state.user = null; render(); }
-    if (action === "open-terrain") { state.view = "terrain"; render(); }
-    if (action === "add-entry") openEntry(null, button.dataset.type || state.view);
-    if (action === "edit-entry") openEntry(state.entries.find((item) => item.id === button.dataset.id));
-    if (action === "archive-entry" || action === "restore-entry") {
-      const status = action === "archive-entry" ? "archivé" : "à suivre";
-      await dbResult(state.client.from("watch_entries").update({ status }).eq("id", button.dataset.id).eq("workspace_id", state.workspaceId));
-    }
-    if (action === "add-axis") openAxis();
-    if (action === "edit-axis") openAxis(state.axes.find((item) => item.id === button.dataset.id));
-    if (action === "delete-axis" && window.confirm("Supprimer cet axe ? Les décisions associées ne seront pas supprimées.")) {
-      await dbResult(state.client.from("improvement_axes").delete().eq("id", button.dataset.id).eq("workspace_id", state.workspaceId));
-    }
-    if (action === "add-decision") openDecision(null, button.dataset.axis || "");
-    if (action === "edit-decision") openDecision(state.decisions.find((item) => item.id === button.dataset.id));
-    if (action === "delete-decision" && window.confirm("Supprimer cette décision ?")) {
-      await dbResult(state.client.from("decisions").delete().eq("id", button.dataset.id).eq("workspace_id", state.workspaceId));
-    }
-    if (action === "add-competitor") openCompetitor();
-    if (action === "delete-competitor" && window.confirm("Retirer ce concurrent ?")) {
-      await dbResult(state.client.from("competitors").delete().eq("id", button.dataset.id).eq("workspace_id", state.workspaceId));
-    }
-    if (action === "delete-source" && window.confirm("Retirer ce flux ? Les informations déjà collectées sont conservées.")) {
-      await dbResult(state.client.from("watch_sources").delete().eq("id", button.dataset.id).eq("workspace_id", state.workspaceId));
-    }
     if (action === "clear-filters") { state.filters = {}; render(); }
-    if (action === "collect") await launchCollection(button);
     if (action === "export-xlsx") await exportXlsx();
     if (action === "print") window.print();
   } catch (error) {
@@ -640,80 +476,17 @@ async function onSubmit(event) {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
   event.preventDefault();
+  if (form.id !== "config-form") return;
   const values = formValues(form);
   try {
-    if (form.id === "config-form") {
-      const url = values["supabase-url"].trim();
-      const key = values["supabase-key"].trim();
-      if (!/^https:\/\/[^/]+\.supabase\.co\/?$/.test(url)) throw new Error("Utilisez l’adresse HTTPS de votre projet Supabase (…supabase.co).");
-      if (!key) throw new Error("La clé publique est obligatoire.");
-      saveConfig(url, key);
-      state.notice = "";
-      await connect();
-    }
-    if (form.id === "login-form") {
-      const { data, error } = await state.client.auth.signInWithPassword({ email: values.email, password: values.password });
-      if (error) throw error;
-      await establishUser(data.user);
-    }
-    if (form.id === "terrain-form") {
-      await createEntry(values, true);
-      state.view = "dashboard";
-      state.notice = "Information enregistrée.";
-      render();
-    }
-    if (form.id === "entry-form") {
-      await createEntry(values, false, form.dataset.id || null);
-      closeModal();
-      state.notice = "Information enregistrée.";
-      render();
-    }
-    if (form.id === "axis-form") {
-      const selected = [...form.querySelector("#axis-entries").selectedOptions].map((option) => option.value);
-      const payload = { workspace_id: state.workspaceId, answer: values.answer, domain: values.domain, priority: values.priority, notes: ncValue(values.notes), entry_ids: selected };
-      if (form.dataset.id) await dbResult(state.client.from("improvement_axes").update(payload).eq("id", form.dataset.id).eq("workspace_id", state.workspaceId));
-      else await dbResult(state.client.from("improvement_axes").insert({ ...payload, created_by: state.user.id }));
-      closeModal();
-      state.notice = "Axe enregistré.";
-      render();
-    }
-    if (form.id === "decision-form") {
-      const selected = [...form.querySelector("#decision-entries").selectedOptions].map((option) => option.value);
-      const payload = { workspace_id: state.workspaceId, axis_id: values.axis_id || null, decision: ncValue(values.decision), responsible: ncValue(values.responsible), due_date: ncValue(values.due_date), status: values.status || "à faire", follow_up: ncValue(values.follow_up), entry_ids: selected };
-      if (form.dataset.id) await dbResult(state.client.from("decisions").update(payload).eq("id", form.dataset.id).eq("workspace_id", state.workspaceId));
-      else await dbResult(state.client.from("decisions").insert({ ...payload, created_by: state.user.id }));
-      closeModal();
-      state.notice = "Décision enregistrée.";
-      render();
-    }
-    if (form.id === "source-form") {
-      const url = safeUrl(values.url);
-      if (!url) throw new Error("L’adresse du flux doit commencer par http:// ou https://.");
-      await dbResult(state.client.from("watch_sources").insert({
-        workspace_id: state.workspaceId, name: ncValue(values.name), url, watch_type: values.watch_type,
-        country: ncValue(values.country), externality: values.externality || "Non communiqué", active: true, last_status: "Non communiqué",
-        last_error: "Non communiqué", created_by: state.user.id,
-      }));
-      state.notice = "Flux ajouté. Il sera vérifié lors de la prochaine collecte.";
-      render();
-    }
-    if (form.id === "settings-form") {
-      const domains = values.domains.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-      const axisDomains = values.axis_domains.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-      const payload = { workspace_id: state.workspaceId, summary_email: values.summary_email.trim() || "Non communiqué", domains, axis_domains: axisDomains.length ? axisDomains : DEFAULT_DOMAINS, updated_by: state.user.id };
-      const existing = await state.client.from("workspace_settings").select("id").eq("workspace_id", state.workspaceId).maybeSingle();
-      if (existing.error) throw existing.error;
-      if (existing.data) await dbResult(state.client.from("workspace_settings").update(payload).eq("workspace_id", state.workspaceId));
-      else await dbResult(state.client.from("workspace_settings").insert(payload));
-      state.notice = "Paramètres enregistrés.";
-      render();
-    }
-    if (form.id === "competitor-form") {
-      await dbResult(state.client.from("competitors").insert({ workspace_id: state.workspaceId, name: ncValue(values.name), url: ncValue(values.url), notes: ncValue(values.notes), created_by: state.user.id }));
-      closeModal();
-      state.notice = "Concurrent ajouté.";
-      render();
-    }
+    const url = values["supabase-url"].trim().replace(/\/$/, "");
+    const key = values["supabase-key"].trim();
+    if (!/^https:\/\/[^/]+\.supabase\.co$/.test(url)) throw new Error("Utilisez l’adresse HTTPS de votre projet Supabase (…supabase.co).");
+    if (!key) throw new Error("La clé publique est obligatoire.");
+    saveConfig(url, key);
+    state.notice = "Chargement des données publiques…";
+    state.noticeKind = "info";
+    await connect();
   } catch (error) {
     state.notice = `Enregistrement impossible : ${error.message || error}`;
     state.noticeKind = "error";
@@ -722,8 +495,6 @@ async function onSubmit(event) {
 }
 app.addEventListener("click", onClick);
 app.addEventListener("submit", onSubmit);
-dialogs.addEventListener("click", onClick);
-dialogs.addEventListener("submit", onSubmit);
 app.addEventListener("change", (event) => {
   if (event.target.closest("#filters-form")) {
     const form = event.target.closest("#filters-form");
@@ -732,4 +503,8 @@ app.addEventListener("change", (event) => {
   }
 });
 if (getConfig()) connect();
-else render();
+else {
+  state.notice = "Accès public en lecture seule. Les données restent vides tant que le propriétaire n’a pas configuré le stockage.";
+  state.noticeKind = "info";
+  render();
+}
