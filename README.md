@@ -30,6 +30,7 @@ Après la publication, GitHub affiche l’adresse du site dans la page **Setting
 - Ajoutez les concurrents, les sources RSS autorisées, les domaines utiles et l’adresse du récapitulatif dans l’interface. Aucun concurrent ni flux n’est prérempli.
 - Les réseaux sociaux ne sont jamais collectés automatiquement. L’équipe peut saisir manuellement une information consultée via un accès autorisé; respectez les conditions de chaque plateforme.
 - Le workflow `Collecte de veille RSS` se déclenche selon l’horaire GitHub Actions (cron à 06:00 UTC, un jour sur deux du mois) et possède aussi un déclenchement manuel dans **Actions**. Vérifiez que GitHub Actions est activé pour le dépôt; les horaires GitHub peuvent être retardés. Les erreurs des flux sont consignées et affichées dans **Sources et paramètres**.
+- Le workflow `Tests du collecteur` exécute les tests automatiques à chaque publication de changements dans le collecteur ou ses tests.
 - Le bouton **Lancer une collecte** demande à GitHub de démarrer le workflow. Il ne collecte rien si les secrets et la fonction Supabase n’ont pas été configurés.
 - Les exports Excel sont de vrais classeurs `.xlsx` et chargent SheetJS depuis son CDN. L’export PDF utilise la commande d’impression du navigateur : choisissez **Enregistrer au format PDF**. Les filtres appliqués déterminent les éléments exportés.
 - Les notes et décisions sont saisies par l’équipe. Le total de fiabilité reste **À noter** tant que les cinq critères ne sont pas complets. La concordance automatique repère uniquement les titres identiques.
