@@ -1,0 +1,2 @@
+[functions.run-collection]
+verify_jwt = true
